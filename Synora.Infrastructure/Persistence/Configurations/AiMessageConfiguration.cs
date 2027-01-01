@@ -41,6 +41,9 @@ public sealed class AiMessageConfiguration : IEntityTypeConfiguration<AiMessage>
             .HasDefaultValueSql("CURRENT_TIMESTAMP")
             .IsRequired();
 
+        builder.HasIndex(x => new { x.ConversationId, x.CreatedAt, x.MessageId })
+            .HasDatabaseName("idx_ai_message_conversation_created");
+
         builder.HasOne(x => x.Conversation)
             .WithMany(c => c.Messages)
             .HasForeignKey(x => x.ConversationId)

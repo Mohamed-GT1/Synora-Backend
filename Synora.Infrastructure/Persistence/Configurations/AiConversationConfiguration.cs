@@ -36,6 +36,10 @@ public sealed class AiConversationConfiguration : IEntityTypeConfiguration<AiCon
             .HasDefaultValueSql("CURRENT_TIMESTAMP")
             .IsRequired();
 
+        builder.HasIndex(x => new { x.UserId, x.UpdatedAt })
+            .IsDescending(false, true)
+            .HasDatabaseName("idx_ai_conversation_user_updated");
+
         builder.HasOne(x => x.User)
             .WithMany(u => u.AiConversations)
             .HasForeignKey(x => x.UserId)

@@ -34,6 +34,7 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasherService, PasswordHasherService>();
         services.AddSingleton<ITokenService, JwtTokenService>();
         services.AddScoped<IFaceRecognitionClient, NotConfiguredFaceRecognitionClient>();
+        services.AddScoped<IProductivityAiClient, NotConfiguredProductivityAiClient>();
 
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(connectionString));
@@ -57,6 +58,8 @@ public static class DependencyInjection
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ReminderProcessor>();
         services.AddHostedService<ReminderWorkerService>();
+
+        services.AddScoped<IAiConversationService, AiConversationService>();
 
         return services;
     }
