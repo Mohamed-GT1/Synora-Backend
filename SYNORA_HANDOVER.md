@@ -27,8 +27,8 @@ The ASP.NET Core Web API serves as the **central integration layer** between Pos
 | DI / Options | `Microsoft.Extensions.DependencyInjection.Abstractions` `9.*`, `Microsoft.Extensions.Configuration.Abstractions` `9.*`, `Microsoft.Extensions.Options.ConfigurationExtensions` `9.*` |
 | API Docs | `Swashbuckle.AspNetCore` `7.*` (Swagger UI at `/swagger` in `Development`) |
 | Hosting / Background | `Microsoft.Extensions.Hosting.Abstractions` `9.*` (`ReminderWorkerService`) |
-| Testing | `xUnit` `2.9.2`, `Microsoft.NET.Test.Sdk` `17.12.0`, `xunit.runner.visualstudio` `2.8.2`, `coverlet.collector` `6.0.2` |
-| Version Control | **Git initialized** on branch `main`, remote `origin` = `https://github.com/Mohamed-GT1/Synora-Backend.git` (last committed snapshot: `d5d3404 phases 1-5`; Phase 6 changes currently uncommitted) |
+| Testing | `xUnit` `2.9.2`, `Microsoft.NET.Test.Sdk` `17.12.0`, `xunit.runner.visualstudio` `2.8.2`, `coverlet.collector` `6.0.2`, `Microsoft.AspNetCore.Mvc.Testing` `9.*` |
+| Version Control | **Git initialized** on branch `main`, remote `origin` = `https://github.com/Mohamed-GT1/Synora-Backend.git` (last committed snapshot: `d5d3404 phases 1-5`; Phases 6–8 changes currently uncommitted) |
 | Secrets | .NET User Secrets (`UserSecretsId = 836a9804-9cd6-412f-86a7-b984ac9ff0d0` on `Synora.API`). Keys present: `ConnectionStrings:DefaultConnection`, `Jwt:SecretKey` (values omitted) |
 
 ### Solution & Project Structure
@@ -43,6 +43,7 @@ C:\Users\DELL\source\repos\Synora\
 │   ├── 002_rename_section_to_group.sql
 │   ├── 003_add_late_threshold_to_course_offering.sql
 │   ├── 004_phase6_productivity_indexes.sql
+│   ├── 005_phase7_ai_indexes.sql
 │   └── synora_ddl.sql       (untracked file present in working tree; not created by agent)
 ├── Synora.Domain/
 │   ├── Entities/          (16 entity classes matching the 16 DB tables)
@@ -50,13 +51,13 @@ C:\Users\DELL\source\repos\Synora\
 │   └── Exceptions/        (AppException.cs)
 ├── Synora.Application/
 │   ├── DependencyInjection.cs  (empty placeholder)
-│   ├── DTOs/              (Academic, Attendance, Auth, Common, Productivity, Users)
-│   ├── Interfaces/        (IAcademicServices, IAttendanceServices, IAuthServices, IDateTimeProvider, IFaceRecognitionClient, IProductivityServices)
+│   ├── DTOs/              (Academic, Ai, Attendance, Auth, Common, Productivity, Users)
+│   ├── Interfaces/        (IAcademicServices, IAiConversationService, IAttendanceServices, IAuthServices, IDateTimeProvider, IFaceRecognitionClient, IProductivityAiClient, IProductivityServices)
 │   ├── Services/          (empty placeholder)
 │   └── Validators/        (empty placeholder)
 ├── Synora.Infrastructure/
 │   ├── Academic/          (5 services + AcademicHelpers)
-│   ├── AI/                (NotConfiguredFaceRecognitionClient)
+│   ├── AI/                (NotConfiguredFaceRecognitionClient, NotConfiguredProductivityAiClient, AiConversationService)
 │   ├── Attendance/        (3 services + AttendanceHelpers + AttendanceOptions)
 │   ├── Authentication/    (AuthService, UserService, JwtTokenService, JwtOptions, PasswordHasherService, DevPasswordSeeder, UserMapper)
 │   ├── BackgroundServices/(ReminderWorkerOptions, ReminderProcessor, ReminderWorkerService)
@@ -65,7 +66,7 @@ C:\Users\DELL\source\repos\Synora\
 │   ├── Time/              (DateTimeProvider)
 │   └── DependencyInjection.cs
 ├── Synora.API/
-│   ├── Controllers/       (14 controllers)
+│   ├── Controllers/       (15 controllers)
 │   ├── Extensions/        (empty placeholder)
 │   ├── Filters/           (empty placeholder)
 │   ├── Middleware/        (GlobalExceptionMiddleware)
@@ -75,8 +76,8 @@ C:\Users\DELL\source\repos\Synora\
 │   ├── appsettings.json
 │   └── appsettings.Development.json
 └── Synora.Tests/
-    ├── IntegrationTests/  (empty placeholder)
-    └── UnitTests/         (6 unit test classes; 24 passing tests)
+    ├── IntegrationTests/  (ApiIntegrationTests.cs — 38 passing in-memory tests)
+    └── UnitTests/         (7 unit test classes; 27 passing tests)
 ```
 
 ---
@@ -116,6 +117,11 @@ C:\Users\DELL\source\repos\Synora\
 17. **Reminder association & worker safety (Phase 6):** Reminders support task, lecture session (`Approved` enrollment required), or standalone (`task_id = NULL` AND `session_id = NULL`); supplying both `taskId` and `sessionId` returns `400 Bad Request`. Only `Scheduled` reminders can be updated/cancelled. Background worker uses PostgreSQL `FOR UPDATE SKIP LOCKED` and is gated by `Reminders:WorkerEnabled` (`true` in `appsettings.json`, `false` in `appsettings.Development.json`).
 18. **Notification delivery channel (Phase 6):** In-app PostgreSQL `notification` rows only for now (no SignalR/email/push). Automatic `Attendance` notifications from Phase 5 events are deferred to a follow-up.
 19. **Productivity indexes (Phase 6):** Applied `004_phase6_productivity_indexes.sql` (`idx_reminder_due_scheduled`, `idx_notification_user_read_created`, `idx_task_student_status_due`).
+20. **AI Productivity abstraction & send-message safety (Phase 7):** `IProductivityAiClient` with `NotConfiguredProductivityAiClient` returning `501 Not Implemented` (no invented AI contract). `POST /api/ai/conversations/{id}/messages` calls the AI client **before** persisting, saving both user & assistant messages atomically so `501`/errors leave zero orphaned messages.
+21. **AI conversation access & deletion (Phase 7):** `/api/ai/conversations` is `Student`-only and owner-scoped. `DELETE` atomically removes child `ai_message` rows and the parent `ai_conversation`.
+22. **AI task acceptance batch (Phase 7):** `POST /api/ai/conversations/{id}/accept-tasks` validates `1..50` items (dates, duration, priority, existing parent ownership, or in-batch `parentIndex < i`) and inserts all tasks atomically with `SourceType = AI (2)` and `Status = Pending (1)`.
+23. **AI indexes (Phase 7):** Applied `005_phase7_ai_indexes.sql` (`idx_ai_conversation_user_updated`, `idx_ai_message_conversation_created`).
+24. **Config-driven CORS (Phase 8):** `Cors:AllowedOrigins` defaults to `[]` in `appsettings.json`; policy is registered and enabled only when non-empty origins are configured (no wildcard `AllowAnyOrigin`).
 
 ### User Roles & Permissions Summary
 - **Student (`1`):** View/edit own profile & password; browse courses and active/upcoming offerings; submit/view/withdraw own enrollments; view schedules/sessions of enrolled groups; check own face status & register face (currently `501`); face check-in (currently `400` placeholder / `501` AI); view own attendance & statistics; report/view own attendance incidents; manage own tasks & hierarchies, reminders (task, session, standalone), and notifications.
@@ -136,7 +142,7 @@ C:\Users\DELL\source\repos\Synora\
 
 ---
 
-## 3. Implementation Progress — Phases 1–6
+## 3. Implementation Progress — Phases 1–8
 
 ### Verification Status Legend
 - **Implemented & Verified:** Code present in repo, compiled cleanly, unit tests pass, and live DB/E2E checks verified.
@@ -205,9 +211,19 @@ C:\Users\DELL\source\repos\Synora\
 - **Tests:** `ProductivityRulesTests` (4/4 pass; total `24/24` unit tests pass). Live API E2E against `http://localhost:5084` (`Development`, `Reminders:WorkerEnabled = false`): **70/70 passed**. Synthetic rows deleted and `notification_id = 27` (`user_id = 2`) restored to `is_read = false`; final DB counts unchanged (`task=10`, `reminder=10`, `notification=23`, `unread=23`).
 - **Not Executed End-to-End:** `ReminderProcessor.ProcessDueRemindersAsync` was checked with `EXPLAIN` inside `BEGIN ... ROLLBACK`, **not** run in commit mode against `SYNORA_db`, because all 10 existing sample reminders are already due (`2026-12-27` to `2027-01-01`).
 
-### Phases 7–8 *(Planned — Not Implemented)*
-- **Phase 7:** AI Productivity Integration (`ai_conversation`, `ai_message`, external AI client once contract exists, structured AI-generated task validation & acceptance).
-- **Phase 8:** Checked-in integration tests, full cross-module E2E testing, CORS, security/deployment hardening, and optional automatic `Attendance` notifications follow-up.
+### Phase 7 — AI Productivity Integration *(Implemented & Verified; AI Reply Stubbed `501`)*
+- **Implemented:** `IProductivityAiClient` + `NotConfiguredProductivityAiClient` (`501`), `AiConversationService` (owner-only CRUD/rename/list, atomic `DELETE` removing child messages, chronological message retrieval, atomic send-message calling AI before persisting so `501` leaves zero orphaned rows, validated transactional batch `accept-tasks` inserting `SourceType = AI` tasks with optional `ExistingParentTaskId` or in-batch `ParentIndex`).
+- **Key Files:** `AiConversationsController.cs`, `AiConversationService.cs`, `NotConfiguredProductivityAiClient.cs`, `AiDtos.cs`, `IProductivityAiClient.cs`, `IAiConversationService.cs`, `AiConversationConfiguration.cs`, `AiMessageConfiguration.cs`.
+- **DB Changes Applied:** `database/scripts/005_phase7_ai_indexes.sql`.
+- **Endpoints:**
+  - `/api/ai/conversations` (`Student`): `POST`, `GET`, `GET {id}`, `PATCH {id}`, `DELETE {id}`, `GET {id}/messages`, `POST {id}/messages` (`501` until AI configured), `POST {id}/accept-tasks`.
+- **Tests:** `AiProductivityRulesTests` (3/3 pass; total `27/27` unit tests pass). Live API E2E against `http://localhost:5084`: **41/41 passed**. All synthetic rows deleted; final counts unchanged (`ai_conversation=3`, `ai_message=12`, `task=10`, `reminder=10`, `notification=23`).
+- **Not Executed End-to-End:** Full `POST /api/ai/conversations/{id}/messages` happy path with a live AI reply (blocked until AI developer supplies the contract).
+
+### Phase 8 — Testing & Integration *(Completed & Verified for Contract-Free Backend Scope)*
+- **Implemented:** Checked-in `WebApplicationFactory<Program>` integration test suite (`ApiIntegrationTests.cs`, **38 tests** covering `/api/health`, Swagger route inventory across all 15 prefixes, config-driven CORS preflight, `401` anonymous matrix, `403` RBAC matrix, and `400` validation rejections), config-driven CORS (`Cors:AllowedOrigins: []`), updated `Synora.API.http`, updated `README.md`, and created PostgreSQL backup `C:\Users\DELL\Documents\synora\synora_DB_backup_1-1` (`58,197` bytes, 16 tables).
+- **Tests:** `dotnet test` — **65/65 passed** (`27` unit + `38` integration), `0` warnings, `0` errors.
+- **Remaining External Integrations:** Replace `NotConfiguredFaceRecognitionClient` & `NotConfiguredProductivityAiClient` once the AI developer provides both contracts; configure `Cors:AllowedOrigins` once frontend origins are known; run `ReminderProcessor` in commit mode when ready to process the 10 due sample reminders.
 
 ---
 
@@ -232,8 +248,8 @@ C:\Users\DELL\source\repos\Synora\
 | `task` | 10 | `task_id` (`bigint`) | Self-FK `parent_task_id` (nullable); IX: `idx_task_student_status_due`; CHECK: `source_type 1..2`, `priority 1..4`, `status 1..4`, `due_date >= start_date`, `estimated_duration > 0` |
 | `reminder` | 10 | `reminder_id` (`bigint`) | Nullable `task_id` & `session_id` (standalone supported); partial IX: `idx_reminder_due_scheduled` (`WHERE reminder_status = 1`); CHECK: `reminder_status 1..3`; all 10 sample rows are `Scheduled` & already due (`2026-12-27`–`2027-01-01`) |
 | `notification` | 23 | `notification_id` (`bigint`) | Nullable `reminder_id`; `is_read DEFAULT false`; IX: `idx_notification_user_read_created`; CHECK: `type 1..3`; all 23 sample rows are unread (`10` Reminder, `5` Attendance, `8` General) |
-| `ai_conversation` | 3 | `conversation_id` (`bigint`) | FK → `users` |
-| `ai_message` | 12 | `message_id` (`bigint`) | FK → `ai_conversation`; CHECK: `sender_type 1..2` |
+| `ai_conversation` | 3 | `conversation_id` (`bigint`) | IX: `idx_ai_conversation_user_updated`; FK → `users` |
+| `ai_message` | 12 | `message_id` (`bigint`) | IX: `idx_ai_message_conversation_created`; FK → `ai_conversation`; CHECK: `sender_type 1..2` |
 | `attendance_record` | 20 | `attendance_record_id` (`bigint`) | UQ: `(session_id, student_id)`; `presence_percentage numeric(5,2)` CHECK `0..100`; nullable `manually_modified_by_user_id` |
 | `attendance_accident` | 4 | `attendance_accident_id` (`bigint`) | Separate from `attendance_record`; CHECK: `incident_type 1..4`, `status 1..4`, `resolved_at >= reported_at` |
 
@@ -260,6 +276,7 @@ C:\Users\DELL\source\repos\Synora\
 2. `002_rename_section_to_group.sql` — renamed `course_offering.section` → `group_name` and `uq_offering_course_term_section` → `uq_offering_course_term_group`.
 3. `003_add_late_threshold_to_course_offering.sql` — added nullable `course_offering.late_threshold_minutes` + `chk_offering_late_threshold`.
 4. `004_phase6_productivity_indexes.sql` — added `idx_reminder_due_scheduled`, `idx_notification_user_read_created`, and `idx_task_student_status_due`.
+5. `005_phase7_ai_indexes.sql` — added `idx_ai_conversation_user_updated` and `idx_ai_message_conversation_created`.
 
 ### Current Sample Data Differences / Concerns
 - `users` has **9 rows** (the 8 original sample users + `user_id = 9` in `PendingApproval = 4`, created during manual testing). All 9 have non-placeholder password hashes.
@@ -274,8 +291,8 @@ C:\Users\DELL\source\repos\Synora\
 - **`Synora.Domain`:** Pure domain layer — 16 entities, 16 `: short` enums, `AppException` hierarchy (`NotFoundException` 404, `ConflictException` 409, `BadRequestException` 400, `UnauthorizedAppException` 401, `ForbiddenException` 403, `FeatureNotConfiguredException` 501). Zero NuGet dependencies.
 - **`Synora.Application`:** DTOs with DataAnnotations validation, `PagedResultDto<T>`, service interfaces, `IDateTimeProvider`, `IFaceRecognitionClient`. Minimal DI dependency only.
 - **`Synora.Infrastructure`:** `AppDbContext` + 16 Fluent API configurations (`OnModelCreating` auto-loads assembly configurations); service implementations grouped by module (`Authentication/`, `Academic/`, `Attendance/`, `Productivity/`, `BackgroundServices/`, `AI/`, `Time/`); `AddInfrastructure()` binds `JwtOptions`, `AttendanceOptions`, `ReminderWorkerOptions`, registers `AppDbContext` (Npgsql), singletons (`IDateTimeProvider`, `IPasswordHasherService`, `ITokenService`), scoped services, and hosted service `ReminderWorkerService`.
-- **`Synora.API`:** 14 REST controllers, `CurrentUserService` (extracts `UserId` & `UserRole` from JWT claims via `IHttpContextAccessor`), `GlobalExceptionMiddleware` (converts `AppException` & unexpected errors to RFC 7807 `ProblemDetails` with `traceId`; hides raw exception message outside `Development`), JWT Bearer validation (`ClockSkew = 30s`), Swagger Bearer auth, `JsonStringEnumConverter`, `--seed-dev-passwords` CLI handler.
-- **`Synora.Tests`:** 6 unit test classes (`24/24` passing via `dotnet test --no-build`). No automated integration test suite in repo yet.
+- **`Synora.API`:** 15 REST controllers, `CurrentUserService` (extracts `UserId` & `UserRole` from JWT claims via `IHttpContextAccessor`), `GlobalExceptionMiddleware` (converts `AppException` & unexpected errors to RFC 7807 `ProblemDetails` with `traceId`; hides raw exception message outside `Development`), JWT Bearer validation (`ClockSkew = 30s`), Swagger Bearer auth, `JsonStringEnumConverter`, `--seed-dev-passwords` CLI handler.
+- **`Synora.Tests`:** 7 unit test classes (`27/27`) + 1 in-memory integration test class (`38/38`) = **65/65 passing** via `dotnet test`.
 
 **Error Handling & Auth Patterns:**
 - `GlobalExceptionMiddleware` handles `AppException` subclasses and unhandled exceptions as `application/problem+json`.
@@ -288,14 +305,14 @@ C:\Users\DELL\source\repos\Synora\
 ## 6. Outstanding Work
 
 ### Incomplete Features
-- **Phase 7:** AI conversation persistence (`/api/ai/conversations`), AI service client abstraction (`IProductivityAiClient`), structured AI-generated task validation & acceptance flow.
-- **Phase 8:** Automated integration tests, full cross-module E2E testing (including commit-mode `ReminderProcessor` run), CORS configuration, deployment hardening, optional `attendance_record` index if needed.
+- **Phase 8:** Automated integration tests in `Synora.Tests/IntegrationTests`, full cross-module E2E testing (including commit-mode `ReminderProcessor` run), CORS configuration, deployment hardening, optional `attendance_record` index if needed.
 - **Optional follow-up:** Automatic `Attendance` notifications from Phase 5 events (manual attendance create/correct, incident resolve/reject).
-- **Concrete AI face client:** Replace `NotConfiguredFaceRecognitionClient` once the AI developer delivers the contract.
+- **Concrete AI clients:** Replace `NotConfiguredFaceRecognitionClient` and `NotConfiguredProductivityAiClient` once the AI developer delivers both contracts.
 
 ### Known Issues & Technical Debt
 - **Security hygiene:** During an earlier chat turn, `Jwt:SecretKey` was accidentally echoed in tool output from `dotnet user-secrets list`. It is not written in any repo file, but rotate `Jwt:SecretKey` before any shared/deployed environment.
-- **Uncommitted Phase 6 changes & untracked DDL file:** Git **is** initialized (`main`, `origin` on GitHub; last commit `d5d3404 phases 1-5`). Phase 6 changes and `database/scripts/synora_ddl.sql` (untracked) are currently uncommitted.
+- **DB Backup:** Latest backup saved at `C:\Users\DELL\Documents\synora\synora_DB_backup_1-1` (`58,197` bytes, 16 tables).
+- **Uncommitted Phases 6–8 changes & untracked DDL file:** Git **is** initialized (`main`, `origin` on GitHub; last commit `d5d3404 phases 1-5`). Phases 6–8 changes and `database/scripts/synora_ddl.sql` (untracked) are currently uncommitted.
 - **No integration test project in repo:** Live E2E tests for Phases 3–6 were run via temporary scratch PowerShell scripts outside the repository and are not checked into `Synora.Tests/IntegrationTests`.
 - **Minor cleanup candidates:** 15 leftover `refresh_token` rows (3 active, 12 revoked) and `user_id = 9` (`PendingApproval`) exist in `SYNORA_db`. No expired/revoked refresh-token cleanup job exists yet.
 - **Unused/minor template file:** `Synora.API/Synora.API.http` still targets `/weatherforecast/`.
@@ -311,20 +328,14 @@ C:\Users\DELL\source\repos\Synora\
 
 ---
 
-## 7. Next Development Phase — Phase 7 (AI Productivity Integration)
+## 7. Next Development Phase — Phase 8 (Testing & Integration)
 
 ### Expected Scope
-- **Tables involved:** `ai_conversation`, `ai_message` (plus `task` when accepting structured AI-generated tasks).
-- **Proposed database changes:** None required (optional index on `ai_conversation(user_id, updated_at)` / `ai_message(conversation_id, created_at)` only if approved).
-- **Modules & Endpoints:**
-  - `/api/ai/conversations` — Owner-only CRUD/list conversations, retrieve messages in chronological order, send user messages, save assistant responses.
-  - `IProductivityAiClient` abstraction + safe `NotConfiguredProductivityAiClient` returning `501 Not Implemented` until the AI developer delivers the contract.
-  - Validation pipeline for any structured AI-generated tasks before inserting into `task` with `SourceType = AI (2)` upon student confirmation.
-
-### Decisions to Confirm Before Implementing Phase 7
-1. **External AI productivity contract:** URL, auth, request/response JSON, conversation context format, structured task schema, timeouts/retries.
-2. **Task acceptance flow:** Should AI-generated tasks be returned as suggestions requiring explicit student acceptance (preferred per spec), and should accepted tasks be inserted atomically in one transaction?
-3. **Conversation deletion policy:** Should deleting a conversation be allowed (remember `ai_message.conversation_id` FK is `NO ACTION`)?
+- Checked-in integration tests under `Synora.Tests/IntegrationTests`.
+- Config-driven CORS (`Cors:AllowedOrigins`) ready for frontend origins without guessing URLs.
+- Replace stale `Synora.API.http` template with real Synora endpoint examples.
+- Update `README.md` with full endpoint overview and verification guide.
+- Keep `SYNORA_HANDOVER.md` synced and preserve a fresh DB backup (`synora_DB_backup_1-1`).
 
 ---
 
@@ -344,8 +355,6 @@ C:\Users\DELL\source\repos\Synora\
 
 ## 9. Final Handover Summary
 
-- **Completed & Verified Phases:** Phase 1 (Setup), Phase 2 (DB Integration — 16 tables, `0` schema discrepancies), Phase 3 (Auth & Users — 55/55 E2E passed), Phase 4 (Academic Management — 90/90 E2E passed), Phase 5 (Attendance non-AI flows — 77/77 E2E passed; AI registration/verification endpoints return `501` by design), Phase 6 (Productivity System — `004` indexes applied, 70/70 E2E passed; reminder worker disabled in `Development` by default and SQL verified with `EXPLAIN`).
-- **Current Build / Test Snapshot:** `net9.0`, `0` warnings / `0` errors on last build, `24/24` unit tests pass (`dotnet test --no-build`). Git initialized (`main`, last commit `d5d3404 phases 1-5`; Phase 6 uncommitted). No `Synora.API` process is currently running.
-- **Next Phase:** **Phase 7 – AI Productivity Integration** (`ai_conversation`, `ai_message`, `IProductivityAiClient` abstraction, structured AI task validation & acceptance).
-- **Critical Decisions Preserved:** `SMALLINT` `: short` enums, `group_name` (1 professor per group), Admin-only enrollment approvals, DB-backed SHA-256 refresh tokens with reuse detection, `AccountStatus` `4=PendingApproval`/`5=Rejected`, per-offering `late_threshold_minutes`, `InProgress`-only face check-in, safe task hard delete (`409` on children/reminders), standalone reminders, in-app notifications only, `Reminders:WorkerEnabled = false` in `Development`, no speculative AI contracts, no EF migrations.
-- **Most Important Outstanding Items:** Obtain external AI contracts & real face embeddings from AI developer; commit Phase 6 changes; rotate `Jwt:SecretKey` before deployment; confirm `Late` presence percentage & `Excused` attendance formula; add checked-in integration tests & CORS when ready.
+- **Completed & Verified Phases:** Phases 1–8 completed within contract-free backend scope (`65/65` tests passing: `27` unit + `38` integration; `0` build warnings/errors). AI face-recognition and productivity chat endpoints cleanly return `501 Not Implemented` until external AI contracts are delivered.
+- **Latest Database Backup:** `C:\Users\DELL\Documents\synora\synora_DB_backup_1-1` (`58,197` bytes, 16 tables, plain SQL `pg_dump`).
+- **Remaining Action Items:** Commit Phases 6–8 changes to Git; obtain external AI contracts & real face embeddings from AI developer; populate `Cors:AllowedOrigins` once frontend origins are known; rotate `Jwt:SecretKey` before deployment; confirm `Late` presence percentage & `Excused` attendance formula; optionally wire automatic `Attendance` notifications and commit-mode `ReminderProcessor` live test.

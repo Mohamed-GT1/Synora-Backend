@@ -56,6 +56,23 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+var hasCorsOrigins = allowedOrigins.Any(o => !string.IsNullOrWhiteSpace(o));
+const string CorsPolicyName = "SynoraFrontendCors";
+if (hasCorsOrigins)
+{
+    builder.Services.AddCors(options =>
+    {
+        options.AddPolicy(CorsPolicyName, policy =>
+        {
+            policy.WithOrigins(allowedOrigins.Where(o => !string.IsNullOrWhiteSpace(o)).ToArray())
+                .AllowAnyHeader()
+                .AllowAnyMethod()
+                .AllowCredentials();
+        });
+    });
+}
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -127,9 +144,16 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+if (hasCorsOrigins)
+{
+    app.UseCors(CorsPolicyName);
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
 
 app.Run();
+
+public partial class Program;

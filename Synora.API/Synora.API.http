@@ -1,6 +1,43 @@
-@Synora.API_HostAddress = http://localhost:5084
+@Synora_HostAddress = http://localhost:5084
+@token = REPLACE_WITH_JWT_ACCESS_TOKEN
 
-GET {{Synora.API_HostAddress}}/weatherforecast/
+### Health
+GET {{Synora_HostAddress}}/api/health
 Accept: application/json
 
-###
+### Database Health
+GET {{Synora_HostAddress}}/api/health/db
+Accept: application/json
+
+### Login
+POST {{Synora_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "student@example.edu",
+  "password": "YOUR_PASSWORD"
+}
+
+### Current User Profile
+GET {{Synora_HostAddress}}/api/users/me
+Authorization: Bearer {{token}}
+
+### Courses
+GET {{Synora_HostAddress}}/api/courses?page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Student Tasks (Upcoming)
+GET {{Synora_HostAddress}}/api/tasks?upcoming=true&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Student Reminders (Standalone)
+GET {{Synora_HostAddress}}/api/reminders?standaloneOnly=true&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Notifications Unread Count
+GET {{Synora_HostAddress}}/api/notifications/unread-count
+Authorization: Bearer {{token}}
+
+### AI Conversations
+GET {{Synora_HostAddress}}/api/ai/conversations?page=1&pageSize=20
+Authorization: Bearer {{token}}
