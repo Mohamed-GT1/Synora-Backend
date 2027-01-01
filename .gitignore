@@ -1,0 +1,31 @@
+# .NET build artifacts
+bin/
+obj/
+out/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+*.user
+*.suo
+*.sln.docstates
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+
+# Secrets & local configs
+.env
+.env.*
+appsettings.Local.json
+appsettings.*.local.json
+secrets.json
+
+# Test results & logs
+TestResults/
+coverage/
+*.log
+
+# OS files
+Thumbs.db
+.DS_Store
