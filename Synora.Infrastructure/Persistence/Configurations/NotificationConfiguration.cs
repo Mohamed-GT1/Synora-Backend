@@ -58,6 +58,10 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
             .HasDefaultValueSql("CURRENT_TIMESTAMP")
             .IsRequired();
 
+        builder.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAt })
+            .IsDescending(false, false, true)
+            .HasDatabaseName("idx_notification_user_read_created");
+
         builder.HasOne(x => x.User)
             .WithMany(u => u.Notifications)
             .HasForeignKey(x => x.UserId)

@@ -26,8 +26,9 @@ The ASP.NET Core Web API serves as the **central integration layer** between Pos
 | Auth / Password Hashing | `Microsoft.AspNetCore.Authentication.JwtBearer` `9.*`, `System.IdentityModel.Tokens.Jwt` `8.*`, `Microsoft.Extensions.Identity.Core` `9.*` (`PasswordHasher<User>`, PBKDF2) |
 | DI / Options | `Microsoft.Extensions.DependencyInjection.Abstractions` `9.*`, `Microsoft.Extensions.Configuration.Abstractions` `9.*`, `Microsoft.Extensions.Options.ConfigurationExtensions` `9.*` |
 | API Docs | `Swashbuckle.AspNetCore` `7.*` (Swagger UI at `/swagger` in `Development`) |
+| Hosting / Background | `Microsoft.Extensions.Hosting.Abstractions` `9.*` (`ReminderWorkerService`) |
 | Testing | `xUnit` `2.9.2`, `Microsoft.NET.Test.Sdk` `17.12.0`, `xunit.runner.visualstudio` `2.8.2`, `coverlet.collector` `6.0.2` |
-| Version Control | **Not initialized** (`.git` does not exist at repo root; `.gitignore` is present) |
+| Version Control | **Git initialized** on branch `main`, remote `origin` = `https://github.com/Mohamed-GT1/Synora-Backend.git` (last committed snapshot: `d5d3404 phases 1-5`; Phase 6 changes currently uncommitted) |
 | Secrets | .NET User Secrets (`UserSecretsId = 836a9804-9cd6-412f-86a7-b984ac9ff0d0` on `Synora.API`). Keys present: `ConnectionStrings:DefaultConnection`, `Jwt:SecretKey` (values omitted) |
 
 ### Solution & Project Structure
@@ -40,25 +41,33 @@ C:\Users\DELL\source\repos\Synora\
 ├── database/scripts/
 │   ├── 001_phase3_account_status_and_refresh_token.sql
 │   ├── 002_rename_section_to_group.sql
-│   └── 003_add_late_threshold_to_course_offering.sql
+│   ├── 003_add_late_threshold_to_course_offering.sql
+│   ├── 004_phase6_productivity_indexes.sql
+│   └── synora_ddl.sql       (untracked file present in working tree; not created by agent)
 ├── Synora.Domain/
 │   ├── Entities/          (16 entity classes matching the 16 DB tables)
 │   ├── Enums/             (SynoraEnums.cs — 16 short-backed enums)
 │   └── Exceptions/        (AppException.cs)
 ├── Synora.Application/
-│   ├── DependencyInjection.cs
-│   ├── DTOs/              (Academic, Attendance, Auth, Common, Users)
-│   └── Interfaces/        (IAcademicServices, IAttendanceServices, IAuthServices, IDateTimeProvider, IFaceRecognitionClient)
+│   ├── DependencyInjection.cs  (empty placeholder)
+│   ├── DTOs/              (Academic, Attendance, Auth, Common, Productivity, Users)
+│   ├── Interfaces/        (IAcademicServices, IAttendanceServices, IAuthServices, IDateTimeProvider, IFaceRecognitionClient, IProductivityServices)
+│   ├── Services/          (empty placeholder)
+│   └── Validators/        (empty placeholder)
 ├── Synora.Infrastructure/
 │   ├── Academic/          (5 services + AcademicHelpers)
 │   ├── AI/                (NotConfiguredFaceRecognitionClient)
 │   ├── Attendance/        (3 services + AttendanceHelpers + AttendanceOptions)
 │   ├── Authentication/    (AuthService, UserService, JwtTokenService, JwtOptions, PasswordHasherService, DevPasswordSeeder, UserMapper)
+│   ├── BackgroundServices/(ReminderWorkerOptions, ReminderProcessor, ReminderWorkerService)
 │   ├── Persistence/       (AppDbContext + 16 IEntityTypeConfiguration classes)
+│   ├── Productivity/      (TaskService, ReminderService, NotificationService, ProductivityHelpers)
 │   ├── Time/              (DateTimeProvider)
 │   └── DependencyInjection.cs
 ├── Synora.API/
-│   ├── Controllers/       (11 controllers)
+│   ├── Controllers/       (14 controllers)
+│   ├── Extensions/        (empty placeholder)
+│   ├── Filters/           (empty placeholder)
 │   ├── Middleware/        (GlobalExceptionMiddleware)
 │   ├── Services/          (CurrentUserService)
 │   ├── Properties/launchSettings.json
@@ -66,7 +75,8 @@ C:\Users\DELL\source\repos\Synora\
 │   ├── appsettings.json
 │   └── appsettings.Development.json
 └── Synora.Tests/
-    └── UnitTests/         (5 unit test classes; 20 passing tests)
+    ├── IntegrationTests/  (empty placeholder)
+    └── UnitTests/         (6 unit test classes; 24 passing tests)
 ```
 
 ---
@@ -102,18 +112,23 @@ C:\Users\DELL\source\repos\Synora\
 13. **Per-offering lateness threshold:** Added nullable `course_offering.late_threshold_minutes` (`CHECK 0..180` or `NULL`), configurable by Admin or assigned Professor via `PATCH /api/course-offerings/{id}/attendance-policy`, falling back to `Attendance:DefaultLateThresholdMinutes` (`15` in `appsettings.json`).
 14. **Face check-in session state:** Allowed **only** when `lecture_session.status == InProgress (2)`. `Scheduled`, `Completed`, and `Cancelled` return `409 Conflict`.
 15. **AI face-recognition abstraction:** Clean `IFaceRecognitionClient` interface with `NotConfiguredFaceRecognitionClient` returning `501`. Zero speculative HTTP contracts or thresholds.
+16. **Task deletion policy (Phase 6):** Support both `Cancelled` status and safe hard delete; deleting a task with subtasks or linked reminders returns `409 Conflict` (matching DB `NO ACTION` FKs). Manual task creation always forces `SourceType = Manual (1)`.
+17. **Reminder association & worker safety (Phase 6):** Reminders support task, lecture session (`Approved` enrollment required), or standalone (`task_id = NULL` AND `session_id = NULL`); supplying both `taskId` and `sessionId` returns `400 Bad Request`. Only `Scheduled` reminders can be updated/cancelled. Background worker uses PostgreSQL `FOR UPDATE SKIP LOCKED` and is gated by `Reminders:WorkerEnabled` (`true` in `appsettings.json`, `false` in `appsettings.Development.json`).
+18. **Notification delivery channel (Phase 6):** In-app PostgreSQL `notification` rows only for now (no SignalR/email/push). Automatic `Attendance` notifications from Phase 5 events are deferred to a follow-up.
+19. **Productivity indexes (Phase 6):** Applied `004_phase6_productivity_indexes.sql` (`idx_reminder_due_scheduled`, `idx_notification_user_read_created`, `idx_task_student_status_due`).
 
 ### User Roles & Permissions Summary
-- **Student (`1`):** View/edit own profile & password; browse courses and active/upcoming offerings; submit/view/withdraw own enrollments; view schedules/sessions of enrolled groups; check own face status & register face (currently `501`); face check-in (currently `400` placeholder / `501` AI); view own attendance & statistics; report/view own attendance incidents.
-- **Professor (`2`):** View/edit own profile & password; browse courses; view **only assigned** offerings, enrolled rosters, schedules, and sessions; create/update/generate/change status of sessions for assigned groups; set `late_threshold_minutes` for assigned groups; view face status of students enrolled in assigned groups; create manual attendance, correct attendance, view session/offering attendance & statistics for assigned groups; view, mark `UnderReview`, `Resolve` (with optional explicit correction), and `Reject` incidents for assigned groups. **Cannot** approve/reject enrollments or manage users/courses/schedules.
-- **Administrator (`3`):** Full user management (list, pending, create, update, status, approve/reject registrations); manage courses, course offerings/groups, lecture schedules (CRUD); approve/reject/list all enrollments; access all academic, session, face status, attendance, statistics, and incident endpoints.
+- **Student (`1`):** View/edit own profile & password; browse courses and active/upcoming offerings; submit/view/withdraw own enrollments; view schedules/sessions of enrolled groups; check own face status & register face (currently `501`); face check-in (currently `400` placeholder / `501` AI); view own attendance & statistics; report/view own attendance incidents; manage own tasks & hierarchies, reminders (task, session, standalone), and notifications.
+- **Professor (`2`):** View/edit own profile & password; browse courses; view **only assigned** offerings, enrolled rosters, schedules, and sessions; create/update/generate/change status of sessions for assigned groups; set `late_threshold_minutes` for assigned groups; view face status of students enrolled in assigned groups; create manual attendance, correct attendance, view session/offering attendance & statistics for assigned groups; view, mark `UnderReview`, `Resolve` (with optional explicit correction), and `Reject` incidents for assigned groups; manage own notifications. **Cannot** approve/reject enrollments, manage users/courses/schedules, or access student `/api/tasks` & `/api/reminders`.
+- **Administrator (`3`):** Full user management (list, pending, create, update, status, approve/reject registrations); manage courses, course offerings/groups, lecture schedules (CRUD); approve/reject/list all enrollments; access all academic, session, face status, attendance, statistics, and incident endpoints; manage own notifications.
 
 ### Unfinalized / Deferred Decisions
 - Exact policy for **`Late` presence percentage** (currently `Attendance:DefaultLatePresencePercentage` is `null` in `appsettings.json`; manual corrections supply explicit `0–100`).
+- Confirm whether **`Excused` should count as attended** in `AttendanceHelpers.ComputeStatistics` (currently `(Present + Late + Excused) / Total * 100`).
 - External **AI face-recognition contract** (URL, auth, request/response JSON, confidence threshold handled by AI service).
 - External **AI productivity assistant contract** (chat endpoint, conversation context, structured task generation format).
-- **Notification delivery channel** (in-app DB polling only vs. SignalR / email / push).
-- **Task deletion rules** (hard delete vs. cancel/soft delete; behavior when deleting tasks with subtasks or linked reminders, since FKs use `NO ACTION`).
+- **Automatic `Attendance` notifications** from Phase 5 events (manual attendance creation/correction, incident resolution/rejection) — deferred follow-up.
+- **Future notification push channels** (SignalR / email / push) beyond in-app DB polling.
 - **Refresh token strategy for production** (cookie vs. body storage, token TTL tuning, cleanup job for expired tokens).
 - **CORS policy** (none configured yet; will be needed once separate frontend origin is known).
 - **HTTPS / deployment configuration** (dev certificate trust, hosting, env-var secrets).
@@ -121,7 +136,7 @@ C:\Users\DELL\source\repos\Synora\
 
 ---
 
-## 3. Implementation Progress — Phases 1–5
+## 3. Implementation Progress — Phases 1–6
 
 ### Verification Status Legend
 - **Implemented & Verified:** Code present in repo, compiled cleanly, unit tests pass, and live DB/E2E checks verified.
@@ -179,10 +194,20 @@ C:\Users\DELL\source\repos\Synora\
   - End-to-end happy path for `POST /api/face-registration` (saving real AI-generated embeddings).
   - End-to-end happy path for `POST /api/attendance/verify` (actual AI match + recording `Present`/`Late` in DB; note threshold logic itself *is* unit-tested in `AttendanceRulesTests`).
 
-### Phases 6–8 *(Planned — Not Implemented)*
-- **Phase 6:** Productivity System (`task`, `reminder`, `notification`, background reminder worker).
-- **Phase 7:** AI Productivity Integration (`ai_conversation`, `ai_message`, external AI client once contract exists).
-- **Phase 8:** Final automated integration testing, hardening, and frontend/AI integration verification.
+### Phase 6 — Productivity System *(Implemented & Verified; Worker Commit-Mode Not Yet Run)*
+- **Implemented:** Manual task CRUD & hierarchies (self-parent & cycle detection, `CompletedAt` management, `upcoming`/`overdue`/filtering/sorting, `Cancel`, safe hard delete returning `409` on subtasks/reminders), reminders (task, lecture session with `Approved` enrollment check, and **standalone**; rejects both IDs; `Update`/`Cancel` only on `Scheduled`), in-app notifications (paginated inbox, `type`/`isRead` filters, unread count, mark read/unread, mark-all-read), and multi-instance-safe background worker (`ReminderProcessor` / `ReminderWorkerService` using PostgreSQL `FOR UPDATE SKIP LOCKED`, gated by `Reminders:WorkerEnabled`).
+- **Key Files:** `TasksController.cs`, `RemindersController.cs`, `NotificationsController.cs`, `TaskService.cs`, `ReminderService.cs`, `NotificationService.cs`, `ProductivityHelpers.cs`, `ReminderWorkerOptions.cs`, `ReminderProcessor.cs`, `ReminderWorkerService.cs`, `ProductivityDtos.cs`, `IProductivityServices.cs`, `appsettings.json`, `appsettings.Development.json`.
+- **DB Changes Applied:** `database/scripts/004_phase6_productivity_indexes.sql`.
+- **Endpoints:**
+  - `/api/tasks` (`Student`): `POST`, `GET`, `GET {id}`, `PUT {id}`, `PATCH {id}/status`, `PATCH {id}/priority`, `POST {id}/cancel`, `DELETE {id}`
+  - `/api/reminders` (`Student`): `POST`, `GET`, `GET {id}`, `PUT {id}`, `POST {id}/cancel`
+  - `/api/notifications` (`Authorize` — all roles): `GET`, `GET unread-count`, `PATCH {id}/read`, `PATCH {id}/unread`, `POST mark-all-read`
+- **Tests:** `ProductivityRulesTests` (4/4 pass; total `24/24` unit tests pass). Live API E2E against `http://localhost:5084` (`Development`, `Reminders:WorkerEnabled = false`): **70/70 passed**. Synthetic rows deleted and `notification_id = 27` (`user_id = 2`) restored to `is_read = false`; final DB counts unchanged (`task=10`, `reminder=10`, `notification=23`, `unread=23`).
+- **Not Executed End-to-End:** `ReminderProcessor.ProcessDueRemindersAsync` was checked with `EXPLAIN` inside `BEGIN ... ROLLBACK`, **not** run in commit mode against `SYNORA_db`, because all 10 existing sample reminders are already due (`2026-12-27` to `2027-01-01`).
+
+### Phases 7–8 *(Planned — Not Implemented)*
+- **Phase 7:** AI Productivity Integration (`ai_conversation`, `ai_message`, external AI client once contract exists, structured AI-generated task validation & acceptance).
+- **Phase 8:** Checked-in integration tests, full cross-module E2E testing, CORS, security/deployment hardening, and optional automatic `Attendance` notifications follow-up.
 
 ---
 
@@ -204,9 +229,9 @@ C:\Users\DELL\source\repos\Synora\
 | `lecture_session` | 4 | `session_id` (`bigint`) | UQ: `(offering_id, start_datetime)`; CHECK: `status 1..4`, `end_datetime > start_datetime`; nullable `schedule_id` |
 | `enrollment` | 20 | `enrollment_id` (`bigint`) | UQ: `(student_id, offering_id)`; CHECK: `enrollment_status 1..4`, `reviewed_at >= requested_at`; nullable `reviewed_by` |
 | `face_representation` | 5 | `face_representation_id` (`bigint`) | UQ: `user_id`; `face_embeddings` (`jsonb NOT NULL`); all 5 sample rows are placeholders (`{"sample": true, "embedding": []}`) |
-| `task` | 10 | `task_id` (`bigint`) | Self-FK `parent_task_id` (nullable); CHECK: `source_type 1..2`, `priority 1..4`, `status 1..4`, `due_date >= start_date`, `estimated_duration > 0` |
-| `reminder` | 10 | `reminder_id` (`bigint`) | Nullable `task_id` & `session_id` (standalone supported); CHECK: `reminder_status 1..3` |
-| `notification` | 23 | `notification_id` (`bigint`) | Nullable `reminder_id`; `is_read DEFAULT false`; CHECK: `type 1..3` |
+| `task` | 10 | `task_id` (`bigint`) | Self-FK `parent_task_id` (nullable); IX: `idx_task_student_status_due`; CHECK: `source_type 1..2`, `priority 1..4`, `status 1..4`, `due_date >= start_date`, `estimated_duration > 0` |
+| `reminder` | 10 | `reminder_id` (`bigint`) | Nullable `task_id` & `session_id` (standalone supported); partial IX: `idx_reminder_due_scheduled` (`WHERE reminder_status = 1`); CHECK: `reminder_status 1..3`; all 10 sample rows are `Scheduled` & already due (`2026-12-27`–`2027-01-01`) |
+| `notification` | 23 | `notification_id` (`bigint`) | Nullable `reminder_id`; `is_read DEFAULT false`; IX: `idx_notification_user_read_created`; CHECK: `type 1..3`; all 23 sample rows are unread (`10` Reminder, `5` Attendance, `8` General) |
 | `ai_conversation` | 3 | `conversation_id` (`bigint`) | FK → `users` |
 | `ai_message` | 12 | `message_id` (`bigint`) | FK → `ai_conversation`; CHECK: `sender_type 1..2` |
 | `attendance_record` | 20 | `attendance_record_id` (`bigint`) | UQ: `(session_id, student_id)`; `presence_percentage numeric(5,2)` CHECK `0..100`; nullable `manually_modified_by_user_id` |
@@ -234,12 +259,13 @@ C:\Users\DELL\source\repos\Synora\
 1. `001_phase3_account_status_and_refresh_token.sql` — extended `users_account_status_check` (`1..5`), added lookup rows `4` & `5`, created `public.refresh_token`.
 2. `002_rename_section_to_group.sql` — renamed `course_offering.section` → `group_name` and `uq_offering_course_term_section` → `uq_offering_course_term_group`.
 3. `003_add_late_threshold_to_course_offering.sql` — added nullable `course_offering.late_threshold_minutes` + `chk_offering_late_threshold`.
+4. `004_phase6_productivity_indexes.sql` — added `idx_reminder_due_scheduled`, `idx_notification_user_read_created`, and `idx_task_student_status_due`.
 
 ### Current Sample Data Differences / Concerns
 - `users` has **9 rows** (the 8 original sample users + `user_id = 9` in `PendingApproval = 4`, created during manual testing). All 9 have non-placeholder password hashes.
 - `refresh_token` has **15 rows** (3 active, 12 revoked) from prior logins/testing; no periodic cleanup job exists yet.
-- PostgreSQL does not auto-index FK columns; only `refresh_token(user_id)` has a non-unique secondary index. Hot query columns in Phases 6–7 (`reminder(reminder_status, reminder_datetime)`, `notification(user_id, is_read)`, `task(student_id, status)`, `attendance_record(student_id)`) may warrant indexes later (with user approval).
-- `course_offering` sample rows still have `room = NULL` and `late_threshold_minutes = NULL`.
+- `reminder` has **10 scheduled rows**, all already due (`2026-12-27 00:00:00` to `2027-01-01 00:00:00` UTC, `0` standalone). `Reminders:WorkerEnabled` is `false` in `appsettings.Development.json` so they remain untouched in local development.
+- `course_offering` sample rows still have `room = NULL` and `late_threshold_minutes = NULL`. All 4 `lecture_schedule` sample rows have `room` populated.
 
 ---
 
@@ -247,9 +273,9 @@ C:\Users\DELL\source\repos\Synora\
 
 - **`Synora.Domain`:** Pure domain layer — 16 entities, 16 `: short` enums, `AppException` hierarchy (`NotFoundException` 404, `ConflictException` 409, `BadRequestException` 400, `UnauthorizedAppException` 401, `ForbiddenException` 403, `FeatureNotConfiguredException` 501). Zero NuGet dependencies.
 - **`Synora.Application`:** DTOs with DataAnnotations validation, `PagedResultDto<T>`, service interfaces, `IDateTimeProvider`, `IFaceRecognitionClient`. Minimal DI dependency only.
-- **`Synora.Infrastructure`:** `AppDbContext` + 16 Fluent API configurations (`OnModelCreating` auto-loads assembly configurations); service implementations grouped by module (`Authentication/`, `Academic/`, `Attendance/`, `AI/`, `Time/`); `AddInfrastructure()` binds `JwtOptions`, `AttendanceOptions`, registers `AppDbContext` (Npgsql), singletons (`IDateTimeProvider`, `IPasswordHasherService`, `ITokenService`), and scoped services.
-- **`Synora.API`:** 11 REST controllers, `CurrentUserService` (extracts `UserId` & `UserRole` from JWT claims via `IHttpContextAccessor`), `GlobalExceptionMiddleware` (converts `AppException` & unexpected errors to RFC 7807 `ProblemDetails` with `traceId`; hides raw exception message outside `Development`), JWT Bearer validation (`ClockSkew = 30s`), Swagger Bearer auth, `JsonStringEnumConverter`, `--seed-dev-passwords` CLI handler.
-- **`Synora.Tests`:** 5 unit test classes (`20/20` passing via `dotnet test --no-build`). No automated integration test suite in repo yet.
+- **`Synora.Infrastructure`:** `AppDbContext` + 16 Fluent API configurations (`OnModelCreating` auto-loads assembly configurations); service implementations grouped by module (`Authentication/`, `Academic/`, `Attendance/`, `Productivity/`, `BackgroundServices/`, `AI/`, `Time/`); `AddInfrastructure()` binds `JwtOptions`, `AttendanceOptions`, `ReminderWorkerOptions`, registers `AppDbContext` (Npgsql), singletons (`IDateTimeProvider`, `IPasswordHasherService`, `ITokenService`), scoped services, and hosted service `ReminderWorkerService`.
+- **`Synora.API`:** 14 REST controllers, `CurrentUserService` (extracts `UserId` & `UserRole` from JWT claims via `IHttpContextAccessor`), `GlobalExceptionMiddleware` (converts `AppException` & unexpected errors to RFC 7807 `ProblemDetails` with `traceId`; hides raw exception message outside `Development`), JWT Bearer validation (`ClockSkew = 30s`), Swagger Bearer auth, `JsonStringEnumConverter`, `--seed-dev-passwords` CLI handler.
+- **`Synora.Tests`:** 6 unit test classes (`24/24` passing via `dotnet test --no-build`). No automated integration test suite in repo yet.
 
 **Error Handling & Auth Patterns:**
 - `GlobalExceptionMiddleware` handles `AppException` subclasses and unhandled exceptions as `application/problem+json`.
@@ -262,22 +288,22 @@ C:\Users\DELL\source\repos\Synora\
 ## 6. Outstanding Work
 
 ### Incomplete Features
-- **Phase 6:** Task CRUD/hierarchy/filtering/upcoming/overdue (`/api/tasks`), Reminder CRUD including standalone (`/api/reminders`), Notification endpoints (`/api/notifications`), and multi-instance-safe background reminder worker (`IHostedService` using PostgreSQL `FOR UPDATE SKIP LOCKED`).
 - **Phase 7:** AI conversation persistence (`/api/ai/conversations`), AI service client abstraction (`IProductivityAiClient`), structured AI-generated task validation & acceptance flow.
-- **Phase 8:** Automated integration tests, full cross-module E2E testing, CORS configuration, deployment hardening, optional FK/query indexes.
+- **Phase 8:** Automated integration tests, full cross-module E2E testing (including commit-mode `ReminderProcessor` run), CORS configuration, deployment hardening, optional `attendance_record` index if needed.
+- **Optional follow-up:** Automatic `Attendance` notifications from Phase 5 events (manual attendance create/correct, incident resolve/reject).
 - **Concrete AI face client:** Replace `NotConfiguredFaceRecognitionClient` once the AI developer delivers the contract.
 
 ### Known Issues & Technical Debt
 - **Security hygiene:** During an earlier chat turn, `Jwt:SecretKey` was accidentally echoed in tool output from `dotnet user-secrets list`. It is not written in any repo file, but rotate `Jwt:SecretKey` before any shared/deployed environment.
-- **No Git repository:** `C:\Users\DELL\source\repos\Synora` is not under `git init` yet (only `.gitignore` exists).
-- **No integration test project in repo:** Live E2E tests for Phases 3–5 were run via temporary scratch PowerShell scripts outside the repository and are not checked into `Synora.Tests`.
+- **Uncommitted Phase 6 changes & untracked DDL file:** Git **is** initialized (`main`, `origin` on GitHub; last commit `d5d3404 phases 1-5`). Phase 6 changes and `database/scripts/synora_ddl.sql` (untracked) are currently uncommitted.
+- **No integration test project in repo:** Live E2E tests for Phases 3–6 were run via temporary scratch PowerShell scripts outside the repository and are not checked into `Synora.Tests/IntegrationTests`.
 - **Minor cleanup candidates:** 15 leftover `refresh_token` rows (3 active, 12 revoked) and `user_id = 9` (`PendingApproval`) exist in `SYNORA_db`. No expired/revoked refresh-token cleanup job exists yet.
-- **Check-constraint comparison limitation:** `DbVerify` matched check-constraint names (all 25 live constraints were printed and inspected manually against configs), not programmatic SQL AST equality.
-- **Unused/minor template file:** `Synora.API/Synora.API.http` still exists from the original template (not inspected in detail).
+- **Unused/minor template file:** `Synora.API/Synora.API.http` still targets `/weatherforecast/`.
+- **Empty placeholder directories:** `Synora.API/Extensions`, `Synora.API/Filters`, `Synora.Application/Services`, `Synora.Application/Validators`, `Synora.Tests/IntegrationTests`.
 - **HTTPS launch profile:** `https://localhost:7093` was not active when testing (tests ran on `http://localhost:5084`).
 - **`CourseOffering.Room` vs `LectureSchedule.Room`:** Existing sample data stores rooms on `lecture_schedule`, leaving `course_offering.room = NULL`.
 - **No `CORS` policy** configured yet for separate frontends.
-- **Background reminder polling index:** Adding an index on `reminder(reminder_status, reminder_datetime)` is recommended (with user approval) before scaling.
+- **`Excused` formula confirmation:** `AttendanceHelpers.ComputeStatistics` counts `Excused` as attended (`(Present + Late + Excused) / Total * 100`); confirm with university rules.
 
 ### External Dependencies
 - **AI Developer:** Face registration & verification API contract (URL, auth, request/response, errors, timeouts) and AI productivity assistant API contract (conversation context, structured task output format). Also real facial embeddings to replace the 5 placeholder rows.
@@ -285,30 +311,20 @@ C:\Users\DELL\source\repos\Synora\
 
 ---
 
-## 7. Next Development Phase — Phase 6 (Productivity System)
+## 7. Next Development Phase — Phase 7 (AI Productivity Integration)
 
 ### Expected Scope
-- **Tables involved:** `task`, `reminder`, `notification` (plus read checks on `lecture_session`, `enrollment`, `users`).
-- **Proposed database changes:** None required (optional index on `reminder(reminder_status, reminder_datetime)` and `notification(user_id, is_read)` only if user approves).
+- **Tables involved:** `ai_conversation`, `ai_message` (plus `task` when accepting structured AI-generated tasks).
+- **Proposed database changes:** None required (optional index on `ai_conversation(user_id, updated_at)` / `ai_message(conversation_id, created_at)` only if approved).
 - **Modules & Endpoints:**
-  - `/api/tasks` — Student manual task CRUD, parent/subtask hierarchy (`parent_task_id` ownership & cycle check), filter by `status`, `priority`, `sourceType`, `dueFrom`/`dueTo`, `upcoming`/`overdue`, manage `completed_at` consistently with `status`. Strict owner-only access.
-  - `/api/reminders` — Create/retrieve/update/cancel reminders:
-    - Task reminder (`task_id` set, must belong to student)
-    - Lecture session reminder (`session_id` set, student must be enrolled with `Approved` enrollment)
-    - **Standalone reminder** (`task_id = NULL` AND `session_id = NULL` — **must be preserved!**)
-    - Optional `upcoming` filter. Never deliver `Cancelled` reminders.
-  - `/api/notifications` — List own notifications (paginated), filter unread, unread count, mark read / mark unread, mark all read. Strict owner-only access.
-  - **Background Reminder Worker (`IHostedService` / `BackgroundService`):**
-    - Polls due `Scheduled` reminders (`reminder_status = 1 AND reminder_datetime <= now`).
-    - Uses PostgreSQL `SELECT ... FOR UPDATE SKIP LOCKED` inside an explicit transaction to prevent duplicate notifications across multiple instances.
-    - Creates `notification` (`type = 1 [Reminder]`, `reminder_id = reminder.reminder_id`, `sent_at = now`), sets `reminder_status = 2 [Sent]`, commits atomically.
-    - Respects `reminder_datetime` UTC `Unspecified` convention.
+  - `/api/ai/conversations` — Owner-only CRUD/list conversations, retrieve messages in chronological order, send user messages, save assistant responses.
+  - `IProductivityAiClient` abstraction + safe `NotConfiguredProductivityAiClient` returning `501 Not Implemented` until the AI developer delivers the contract.
+  - Validation pipeline for any structured AI-generated tasks before inserting into `task` with `SourceType = AI (2)` upon student confirmation.
 
-### Decisions to Confirm Before Implementing Phase 6
-1. **Task deletion policy:** Hard delete vs. cancel/soft delete (remember `task.parent_task_id` and `reminder.task_id` FKs are `NO ACTION` — deleting a parent task with subtasks or reminders requires either rejecting with `409` or explicit cascade logic in a transaction).
-2. **Reminder delivery channel:** In-app DB `notification` rows only for now, or also SignalR/email/push?
-3. **Optional indexes:** Approve adding indexes on `reminder(reminder_status, reminder_datetime)` and `notification(user_id, is_read)`?
-4. **Notification triggers from earlier events (optional):** Automatically create `Attendance` notifications when manual attendance is corrected or incidents are resolved/rejected? (Spec lists these as examples.)
+### Decisions to Confirm Before Implementing Phase 7
+1. **External AI productivity contract:** URL, auth, request/response JSON, conversation context format, structured task schema, timeouts/retries.
+2. **Task acceptance flow:** Should AI-generated tasks be returned as suggestions requiring explicit student acceptance (preferred per spec), and should accepted tasks be inserted atomically in one transaction?
+3. **Conversation deletion policy:** Should deleting a conversation be allowed (remember `ai_message.conversation_id` FK is `NO ACTION`)?
 
 ---
 
@@ -328,8 +344,8 @@ C:\Users\DELL\source\repos\Synora\
 
 ## 9. Final Handover Summary
 
-- **Completed & Verified Phases:** Phase 1 (Setup), Phase 2 (DB Integration — 16 tables, `0` schema discrepancies), Phase 3 (Auth & Users — 55/55 E2E passed), Phase 4 (Academic Management — 90/90 E2E passed), Phase 5 (Attendance non-AI flows — 77/77 E2E passed; AI registration/verification endpoints return `501` by design).
-- **Current Build / Test Snapshot:** `net9.0`, `0` warnings / `0` errors on last build, `20/20` unit tests pass (`dotnet test --no-build`), live `SYNORA_db` schema matches `AppDbContext` (`0` discrepancies). No `Synora.API` process is currently running.
-- **Next Phase:** **Phase 6 – Productivity System** (`task`, `reminder`, `notification`, + `FOR UPDATE SKIP LOCKED` reminder background worker).
-- **Critical Decisions Preserved:** `SMALLINT` `: short` enums, `group_name` (1 professor per group), Admin-only enrollment approvals, DB-backed SHA-256 refresh tokens with reuse detection, `AccountStatus` `4=PendingApproval`/`5=Rejected`, per-offering `late_threshold_minutes`, `InProgress`-only face check-in, no speculative AI contracts, no EF migrations.
-- **Most Important Outstanding Items:** Confirm Phase 6 task-deletion/notification/index decisions; obtain external AI contracts & real face embeddings from AI developer; initialize Git; rotate `Jwt:SecretKey` before deployment; add checked-in integration tests & CORS when ready.
+- **Completed & Verified Phases:** Phase 1 (Setup), Phase 2 (DB Integration — 16 tables, `0` schema discrepancies), Phase 3 (Auth & Users — 55/55 E2E passed), Phase 4 (Academic Management — 90/90 E2E passed), Phase 5 (Attendance non-AI flows — 77/77 E2E passed; AI registration/verification endpoints return `501` by design), Phase 6 (Productivity System — `004` indexes applied, 70/70 E2E passed; reminder worker disabled in `Development` by default and SQL verified with `EXPLAIN`).
+- **Current Build / Test Snapshot:** `net9.0`, `0` warnings / `0` errors on last build, `24/24` unit tests pass (`dotnet test --no-build`). Git initialized (`main`, last commit `d5d3404 phases 1-5`; Phase 6 uncommitted). No `Synora.API` process is currently running.
+- **Next Phase:** **Phase 7 – AI Productivity Integration** (`ai_conversation`, `ai_message`, `IProductivityAiClient` abstraction, structured AI task validation & acceptance).
+- **Critical Decisions Preserved:** `SMALLINT` `: short` enums, `group_name` (1 professor per group), Admin-only enrollment approvals, DB-backed SHA-256 refresh tokens with reuse detection, `AccountStatus` `4=PendingApproval`/`5=Rejected`, per-offering `late_threshold_minutes`, `InProgress`-only face check-in, safe task hard delete (`409` on children/reminders), standalone reminders, in-app notifications only, `Reminders:WorkerEnabled = false` in `Development`, no speculative AI contracts, no EF migrations.
+- **Most Important Outstanding Items:** Obtain external AI contracts & real face embeddings from AI developer; commit Phase 6 changes; rotate `Jwt:SecretKey` before deployment; confirm `Late` presence percentage & `Excused` attendance formula; add checked-in integration tests & CORS when ready.

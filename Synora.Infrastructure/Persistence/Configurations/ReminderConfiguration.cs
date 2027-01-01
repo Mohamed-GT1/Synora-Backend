@@ -61,6 +61,10 @@ public sealed class ReminderConfiguration : IEntityTypeConfiguration<Reminder>
             .HasDefaultValueSql("CURRENT_TIMESTAMP")
             .IsRequired();
 
+        builder.HasIndex(x => new { x.ReminderDatetime, x.ReminderId })
+            .HasFilter("reminder_status = 1")
+            .HasDatabaseName("idx_reminder_due_scheduled");
+
         builder.HasOne(x => x.Student)
             .WithMany(u => u.Reminders)
             .HasForeignKey(x => x.StudentId)

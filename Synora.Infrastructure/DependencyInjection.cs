@@ -6,7 +6,9 @@ using Synora.Infrastructure.Academic;
 using Synora.Infrastructure.AI;
 using Synora.Infrastructure.Attendance;
 using Synora.Infrastructure.Authentication;
+using Synora.Infrastructure.BackgroundServices;
 using Synora.Infrastructure.Persistence;
+using Synora.Infrastructure.Productivity;
 using Synora.Infrastructure.Time;
 
 namespace Synora.Infrastructure;
@@ -26,6 +28,7 @@ public static class DependencyInjection
 
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.Configure<AttendanceOptions>(configuration.GetSection(AttendanceOptions.SectionName));
+        services.Configure<ReminderWorkerOptions>(configuration.GetSection(ReminderWorkerOptions.SectionName));
 
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
         services.AddSingleton<IPasswordHasherService, PasswordHasherService>();
@@ -48,6 +51,12 @@ public static class DependencyInjection
         services.AddScoped<IFaceRegistrationService, FaceRegistrationService>();
         services.AddScoped<IAttendanceService, AttendanceService>();
         services.AddScoped<IAttendanceIncidentService, AttendanceIncidentService>();
+
+        services.AddScoped<ITaskService, TaskService>();
+        services.AddScoped<IReminderService, ReminderService>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<ReminderProcessor>();
+        services.AddHostedService<ReminderWorkerService>();
 
         return services;
     }

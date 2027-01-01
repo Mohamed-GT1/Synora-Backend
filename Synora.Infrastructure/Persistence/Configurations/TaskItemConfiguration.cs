@@ -91,6 +91,9 @@ public sealed class TaskItemConfiguration : IEntityTypeConfiguration<TaskItem>
             .HasDefaultValueSql("CURRENT_TIMESTAMP")
             .IsRequired();
 
+        builder.HasIndex(x => new { x.StudentId, x.Status, x.DueDate })
+            .HasDatabaseName("idx_task_student_status_due");
+
         builder.HasOne(x => x.Student)
             .WithMany(u => u.Tasks)
             .HasForeignKey(x => x.StudentId)
